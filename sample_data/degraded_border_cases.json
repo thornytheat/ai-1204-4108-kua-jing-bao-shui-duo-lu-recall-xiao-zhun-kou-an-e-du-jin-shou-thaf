@@ -1,0 +1,100 @@
+{
+  "scenario": "degraded_and_adversarial_border_inputs",
+  "overlapping_tariff_revision": {
+    "revision_id": "TARIFF-BAD-OVERLAP-99",
+    "published_by": "faulty_sync_job",
+    "notes": "Intentionally overlapping effective date windows on identical (port, hs_code, origin, rule_type)",
+    "rules": [
+      {
+        "rule_id": "WIN-A",
+        "port_code": "NGB_BEILUN",
+        "hs_code": "33049900",
+        "origin_country": "JP",
+        "sku_id": null,
+        "rule_type": "POSITIVE_LIST_ALLOW",
+        "severity": "POSITIVE_LIST_REQUIRED",
+        "vat_rate": "0.13",
+        "consumption_tax_rate": "0.00",
+        "effective_from": "2026-01-01",
+        "effective_to": "2026-08-31",
+        "reason": "窗口A"
+      },
+      {
+        "rule_id": "WIN-B",
+        "port_code": "NGB_BEILUN",
+        "hs_code": "33049900",
+        "origin_country": "JP",
+        "sku_id": null,
+        "rule_type": "POSITIVE_LIST_ALLOW",
+        "severity": "POSITIVE_LIST_REQUIRED",
+        "vat_rate": "0.13",
+        "consumption_tax_rate": "0.15",
+        "effective_from": "2026-06-01",
+        "effective_to": "2026-12-31",
+        "reason": "窗口B与窗口A重叠"
+      }
+    ]
+  },
+  "ood_unknown_query": {
+    "query_text": "量子态反重力反应堆核心部件 999kW 实验级",
+    "expected_rejected": true
+  },
+  "multi_rule_conflict_candidate": {
+    "sku_id": "SKU-CONFLICT-MED-88",
+    "title": "处方抗病毒注射液跨境代购件",
+    "hs_code": "30049090",
+    "origin_country": "US",
+    "port_code": "NGB_BEILUN",
+    "warehouse_id": "WH-NGB-01",
+    "customs_mode": "1210",
+    "declared_price_cny": "860.00",
+    "shipping_cny": "30.00",
+    "stock_qty": 15,
+    "requires_cold_chain": true
+  },
+  "zero_eligible_recall_request": {
+    "buyer_id": "BUYER-CN-EXHAUSTED-01",
+    "annual_used_cny": "25980.00",
+    "query_text": "高端 奢华 精华霜 护肤",
+    "target_port": "NGB_BEILUN",
+    "evaluation_date": "2026-06-15",
+    "channel_feeds": [
+      {
+        "channel_name": "lexical_search",
+        "score_scale": "bm25_raw",
+        "hits": [
+          {
+            "sku_id": "SKU-TOO-EXPENSIVE-01",
+            "title": "奢华贵妇面霜100ml",
+            "hs_code": "33049910",
+            "origin_country": "FR",
+            "port_code": "NGB_BEILUN",
+            "warehouse_id": "WH-NGB-01",
+            "customs_mode": "1210",
+            "declared_price_cny": "5800.00",
+            "shipping_cny": "0.00",
+            "stock_qty": 20,
+            "raw_score": 31.2,
+            "rank": 1,
+            "requires_cold_chain": false
+          },
+          {
+            "sku_id": "SKU-EMBARGO-02",
+            "title": "福岛限定保湿精华",
+            "hs_code": "33049900",
+            "origin_country": "JP-FK",
+            "port_code": "NGB_BEILUN",
+            "warehouse_id": "WH-NGB-01",
+            "customs_mode": "1210",
+            "declared_price_cny": "220.00",
+            "shipping_cny": "10.00",
+            "stock_qty": 40,
+            "raw_score": 29.0,
+            "rank": 2,
+            "requires_cold_chain": false
+          }
+        ]
+      }
+    ]
+  }
+}

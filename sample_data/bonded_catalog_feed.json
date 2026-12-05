@@ -1,0 +1,197 @@
+{
+  "scenario": "normal_bonded_multi_channel_recall",
+  "buyer_id": "BUYER-CN-88012",
+  "query_text": "日本 敏感肌 玻尿酸 保湿精华液 50ml",
+  "target_port": "NGB_BEILUN",
+  "evaluation_date": "2026-06-15",
+  "ground_truth_relevant_skus": [
+    "SKU-JP-SERUM-01",
+    "SKU-FR-ESSENCE-02",
+    "SKU-KR-AMPOULE-03"
+  ],
+  "channel_feeds": [
+    {
+      "channel_name": "lexical_search",
+      "score_scale": "bm25_raw",
+      "hits": [
+        {
+          "sku_id": "SKU-JP-SERUM-01",
+          "title": "资生堂敏感肌玻尿酸保湿精华液50ml保税仓直发",
+          "hs_code": "33049900",
+          "origin_country": "JP",
+          "port_code": "NGB_BEILUN",
+          "warehouse_id": "WH-NGB-01",
+          "customs_mode": "1210",
+          "declared_price_cny": "328.00",
+          "shipping_cny": "12.00",
+          "stock_qty": 420,
+          "raw_score": 28.4,
+          "rank": 1,
+          "requires_cold_chain": false
+        },
+        {
+          "sku_id": "SKU-FR-ESSENCE-02",
+          "title": "理肤泉B5修护玻尿酸舒缓精华液50ml",
+          "hs_code": "33049900",
+          "origin_country": "FR",
+          "port_code": "NGB_BEILUN",
+          "warehouse_id": "WH-NGB-02",
+          "customs_mode": "1210",
+          "declared_price_cny": "295.00",
+          "shipping_cny": "10.00",
+          "stock_qty": 310,
+          "raw_score": 25.1,
+          "rank": 2,
+          "requires_cold_chain": false
+        },
+        {
+          "sku_id": "SKU-JP-LUX-CREAM-04",
+          "title": "高端奢华抗老精华霜50g日本原装",
+          "hs_code": "33049910",
+          "origin_country": "JP",
+          "port_code": "NGB_BEILUN",
+          "warehouse_id": "WH-NGB-01",
+          "customs_mode": "1210",
+          "declared_price_cny": "1680.00",
+          "shipping_cny": "20.00",
+          "stock_qty": 35,
+          "raw_score": 21.8,
+          "rank": 3,
+          "requires_cold_chain": false
+        },
+        {
+          "sku_id": "SKU-JP-FUKUSHIMA-MASK-05",
+          "title": "福岛限定草本保湿修护面膜10片装",
+          "hs_code": "33049900",
+          "origin_country": "JP-FK",
+          "port_code": "NGB_BEILUN",
+          "warehouse_id": "WH-NGB-01",
+          "customs_mode": "1210",
+          "declared_price_cny": "158.00",
+          "shipping_cny": "8.00",
+          "stock_qty": 90,
+          "raw_score": 24.6,
+          "rank": 4,
+          "requires_cold_chain": false
+        }
+      ]
+    },
+    {
+      "channel_name": "semantic_vector",
+      "score_scale": "cosine_unit",
+      "hits": [
+        {
+          "sku_id": "SKU-JP-SERUM-01",
+          "title": "资生堂敏感肌玻尿酸保湿精华液50ml保税仓直发",
+          "hs_code": "33049900",
+          "origin_country": "JP",
+          "port_code": "NGB_BEILUN",
+          "warehouse_id": "WH-NGB-01",
+          "customs_mode": "1210",
+          "declared_price_cny": "328.00",
+          "shipping_cny": "12.00",
+          "stock_qty": 420,
+          "raw_score": 0.94,
+          "rank": 1,
+          "requires_cold_chain": false
+        },
+        {
+          "sku_id": "SKU-KR-AMPOULE-03",
+          "title": "韩国蒂佳婷积雪草敏感肌安瓶精华50ml",
+          "hs_code": "33049900",
+          "origin_country": "KR",
+          "port_code": "NGB_BEILUN",
+          "warehouse_id": "WH-NGB-02",
+          "customs_mode": "1210",
+          "declared_price_cny": "219.00",
+          "shipping_cny": "9.00",
+          "stock_qty": 540,
+          "raw_score": 0.91,
+          "rank": 2,
+          "requires_cold_chain": false
+        },
+        {
+          "sku_id": "SKU-FR-ESSENCE-02",
+          "title": "理肤泉B5修护玻尿酸舒缓精华液50ml",
+          "hs_code": "33049900",
+          "origin_country": "FR",
+          "port_code": "NGB_BEILUN",
+          "warehouse_id": "WH-NGB-02",
+          "customs_mode": "1210",
+          "declared_price_cny": "295.00",
+          "shipping_cny": "10.00",
+          "stock_qty": 310,
+          "raw_score": 0.89,
+          "rank": 3,
+          "requires_cold_chain": false
+        },
+        {
+          "sku_id": "SKU-US-VITC-06",
+          "title": "美国修丽可抗氧化维C精华30ml",
+          "hs_code": "33049910",
+          "origin_country": "US",
+          "port_code": "NGB_BEILUN",
+          "warehouse_id": "WH-NGB-01",
+          "customs_mode": "1210",
+          "declared_price_cny": "1290.00",
+          "shipping_cny": "15.00",
+          "stock_qty": 120,
+          "raw_score": 0.82,
+          "rank": 4,
+          "requires_cold_chain": false
+        }
+      ]
+    },
+    {
+      "channel_name": "bonded_warehouse_pop",
+      "score_scale": "sales_30d_raw",
+      "hits": [
+        {
+          "sku_id": "SKU-KR-AMPOULE-03",
+          "title": "韩国蒂佳婷积雪草敏感肌安瓶精华50ml",
+          "hs_code": "33049900",
+          "origin_country": "KR",
+          "port_code": "NGB_BEILUN",
+          "warehouse_id": "WH-NGB-02",
+          "customs_mode": "1210",
+          "declared_price_cny": "219.00",
+          "shipping_cny": "9.00",
+          "stock_qty": 540,
+          "raw_score": 9840.0,
+          "rank": 1,
+          "requires_cold_chain": false
+        },
+        {
+          "sku_id": "SKU-NZ-FORMULA-07",
+          "title": "新西兰爱他美婴幼儿配方奶粉3段900g",
+          "hs_code": "19011010",
+          "origin_country": "NZ",
+          "port_code": "NGB_BEILUN",
+          "warehouse_id": "WH-NGB-01",
+          "customs_mode": "1210",
+          "declared_price_cny": "248.00",
+          "shipping_cny": "0.00",
+          "stock_qty": 1200,
+          "raw_score": 9620.0,
+          "rank": 2,
+          "requires_cold_chain": false
+        },
+        {
+          "sku_id": "SKU-JP-SERUM-01",
+          "title": "资生堂敏感肌玻尿酸保湿精华液50ml保税仓直发",
+          "hs_code": "33049900",
+          "origin_country": "JP",
+          "port_code": "NGB_BEILUN",
+          "warehouse_id": "WH-NGB-01",
+          "customs_mode": "1210",
+          "declared_price_cny": "328.00",
+          "shipping_cny": "12.00",
+          "stock_qty": 420,
+          "raw_score": 7450.0,
+          "rank": 3,
+          "requires_cold_chain": false
+        }
+      ]
+    }
+  ]
+}

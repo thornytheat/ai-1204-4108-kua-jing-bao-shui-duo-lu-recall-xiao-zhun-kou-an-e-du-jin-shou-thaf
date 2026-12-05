@@ -1,0 +1,64 @@
+{
+  "scenario": "tariff_revision_and_quota_exhaustion",
+  "buyer_id": "BUYER-CN-VIP-9901",
+  "initial_annual_used_cny": "25450.00",
+  "evaluation_date": "2026-07-05",
+  "target_port": "NGB_BEILUN",
+  "updated_revision": {
+    "revision_id": "TARIFF-2026Q3-R2",
+    "published_by": "customs_tariff_desk",
+    "notes": "Mid-year revision adding temporary quarantine hold on KR ampoule batch and duty override on luxury skincare",
+    "rules": [
+      {
+        "rule_id": "POS-33049900-ALL-R2",
+        "port_code": "*",
+        "hs_code": "33049900",
+        "origin_country": "*",
+        "sku_id": null,
+        "rule_type": "POSITIVE_LIST_ALLOW",
+        "severity": "POSITIVE_LIST_REQUIRED",
+        "vat_rate": "0.13",
+        "consumption_tax_rate": "0.00",
+        "effective_from": "2026-07-01",
+        "effective_to": "2026-12-31",
+        "reason": "2026下半年护肤品正面清单延续"
+      },
+      {
+        "rule_id": "QUAR-KR-AMPOULE-03",
+        "port_code": "NGB_BEILUN",
+        "hs_code": "33049900",
+        "origin_country": "KR",
+        "sku_id": "SKU-KR-AMPOULE-03",
+        "rule_type": "QUARANTINE_BLOCK",
+        "severity": "QUARANTINE_HOLD",
+        "vat_rate": "0.00",
+        "consumption_tax_rate": "0.00",
+        "effective_from": "2026-07-01",
+        "effective_to": "2026-09-30",
+        "reason": "宁波口岸该批次韩妆安瓶抽检待核放，暂停放行"
+      },
+      {
+        "rule_id": "POS-33049910-LUX-R2",
+        "port_code": "*",
+        "hs_code": "33049910",
+        "origin_country": "*",
+        "sku_id": null,
+        "rule_type": "POSITIVE_LIST_ALLOW",
+        "severity": "POSITIVE_LIST_REQUIRED",
+        "vat_rate": "0.13",
+        "consumption_tax_rate": "0.15",
+        "effective_from": "2026-07-01",
+        "effective_to": "2026-12-31",
+        "reason": "高档护肤品15%消费税规则"
+      }
+    ]
+  },
+  "basket_allocation_sample": {
+    "shared_duty_total_cny": "100.00",
+    "items": [
+      {"sku_id": "SKU-A", "customs_value_cny": "100.00"},
+      {"sku_id": "SKU-B", "customs_value_cny": "100.00"},
+      {"sku_id": "SKU-C", "customs_value_cny": "100.00"}
+    ]
+  }
+}

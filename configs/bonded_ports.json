@@ -1,0 +1,67 @@
+{
+  "service_name": "crossborder_duty_recall",
+  "statutory_limits": {
+    "single_order_limit_cny": "5000.00",
+    "annual_buyer_limit_cny": "26000.00",
+    "bonded_tax_discount_rate": "0.70",
+    "zero_tariff_within_quota": true
+  },
+  "intent_calibration": {
+    "temperature": 0.65,
+    "min_confidence": 0.52,
+    "max_normalized_entropy": 0.72,
+    "min_top2_margin": 0.14
+  },
+  "recall_calibration": {
+    "rrf_k": 60,
+    "channel_weights": {
+      "lexical_search": 1.0,
+      "semantic_vector": 1.25,
+      "bonded_warehouse_pop": 0.9,
+      "crossborder_repurchase": 1.1
+    },
+    "calibrated_score_blend": 0.35,
+    "rrf_rank_blend": 0.65
+  },
+  "duty_rerank": {
+    "recall_weight": 0.50,
+    "intent_weight": 0.22,
+    "duty_penalty_weight": 0.18,
+    "stock_headroom_weight": 0.10,
+    "max_duty_ratio_cap": 0.45
+  },
+  "ports": {
+    "NGB_BEILUN": {
+      "port_name": "宁波北仑保税港区",
+      "region": "Zhejiang",
+      "supported_modes": ["1210", "9610"],
+      "bonded_warehouses": ["WH-NGB-01", "WH-NGB-02"],
+      "daily_clearance_cap": 50000,
+      "cold_chain_ready": true
+    },
+    "HGH_XIASHA": {
+      "port_name": "杭州下沙综保区",
+      "region": "Zhejiang",
+      "supported_modes": ["1210"],
+      "bonded_warehouses": ["WH-HGH-01"],
+      "daily_clearance_cap": 42000,
+      "cold_chain_ready": true
+    },
+    "CGO_XINZHENG": {
+      "port_name": "郑州新郑综保区",
+      "region": "Henan",
+      "supported_modes": ["1210", "9610"],
+      "bonded_warehouses": ["WH-CGO-01"],
+      "daily_clearance_cap": 38000,
+      "cold_chain_ready": false
+    },
+    "SZX_QIANHAI": {
+      "port_name": "深圳前海湾保税港区",
+      "region": "Guangdong",
+      "supported_modes": ["1210", "9610"],
+      "bonded_warehouses": ["WH-SZX-01", "WH-SZX-02"],
+      "daily_clearance_cap": 60000,
+      "cold_chain_ready": true
+    }
+  }
+}

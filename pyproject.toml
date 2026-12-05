@@ -1,0 +1,13 @@
+[build-system]
+requires = []
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "crossborder-duty-recall"
+version = "0.1.0"
+description = "Cross-border bonded e-commerce multi-channel recall calibration, port quota enforcement, and tariff clearance gating service"
+requires-python = ">=3.11"
+dependencies = []
+
+[project.scripts]
+crossborder-duty-recall = "crossborder_duty_recall.cli:main"
