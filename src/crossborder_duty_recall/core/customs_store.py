@@ -28,6 +28,18 @@ class CustomsQuotaExceededError(CrossborderDutyError):
     """Raised when a buyer order exceeds single-order or annual statutory quota."""
 
 
+class MergedOrderLimitExceededError(CustomsQuotaExceededError):
+    """Raised when a consolidated multi-item merged basket exceeds the 5,000 CNY single-order limit."""
+
+
+class YearQuotaLedgerClosedError(CustomsQuotaExceededError):
+    """Raised when a new quota debit targets a calendar-year ledger that has already been closed."""
+
+
+class QuotaRefundError(CrossborderDutyError):
+    """Raised when a quota refund is unknown, over the refundable amount, or violates refund state."""
+
+
 class ContrabandConflictError(CrossborderDutyError):
     """Raised when conflicting embargo rules cannot be reconciled cleanly."""
 
@@ -137,6 +149,146 @@ CREATE TABLE IF NOT EXISTS decision_rejection_receipts (
 
 CREATE INDEX IF NOT EXISTS idx_rejection_receipts_decision
     ON decision_rejection_receipts(decision_id);
+
+-- M8 cross-year quota ledger: one independent natural-year row per (buyer_id, annual_year).
+-- Money is stored both as canonical TEXT CNY strings and authoritative INTEGER cents so that
+-- concurrent deduction guards can be evaluated atomically inside SQLite.
+CREATE TABLE IF NOT EXISTS buyer_year_quota_ledger (
+    buyer_id TEXT NOT NULL,
+    annual_year INTEGER NOT NULL,
+    annual_limit_cny TEXT NOT NULL,
+    annual_limit_cents INTEGER NOT NULL,
+    used_cny TEXT NOT NULL DEFAULT '0.00',
+    used_cents INTEGER NOT NULL DEFAULT 0,
+    debited_cny TEXT NOT NULL DEFAULT '0.00',
+    debited_cents INTEGER NOT NULL DEFAULT 0,
+    refunded_cny TEXT NOT NULL DEFAULT '0.00',
+    refunded_cents INTEGER NOT NULL DEFAULT 0,
+    post_close_adjustment_cny TEXT NOT NULL DEFAULT '0.00',
+    post_close_adjustment_cents INTEGER NOT NULL DEFAULT 0,
+    closed INTEGER NOT NULL DEFAULT 0,
+    closed_at TEXT,
+    closed_used_cny TEXT,
+    closed_used_cents INTEGER,
+    quota_epoch INTEGER NOT NULL DEFAULT 1,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (buyer_id, annual_year)
+);
+
+CREATE TABLE IF NOT EXISTS cross_year_orders (
+    order_id TEXT PRIMARY KEY,
+    order_no TEXT NOT NULL,
+    idempotency_key TEXT NOT NULL UNIQUE,
+    buyer_id TEXT NOT NULL,
+    order_placed_at TEXT NOT NULL,
+    order_year INTEGER NOT NULL,
+    attribution_policy_id TEXT NOT NULL,
+    attribution_ruling_json TEXT NOT NULL,
+    basket_value_cny TEXT NOT NULL,
+    basket_value_cents INTEGER NOT NULL,
+    single_order_limit_cny TEXT NOT NULL,
+    duty_total_cny TEXT NOT NULL,
+    duty_total_cents INTEGER NOT NULL,
+    tariff_revision_hash TEXT NOT NULL DEFAULT '',
+    sort_by TEXT NOT NULL DEFAULT 'sku_id',
+    items_json TEXT NOT NULL,
+    allocations_json TEXT NOT NULL,
+    receipt_json TEXT NOT NULL,
+    clearance_status TEXT NOT NULL DEFAULT 'PLACED',
+    clearance_at TEXT,
+    clearance_year INTEGER,
+    clearance_event_id TEXT,
+    refund_status TEXT NOT NULL DEFAULT 'NONE',
+    refunded_cny TEXT NOT NULL DEFAULT '0.00',
+    refunded_cents INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    FOREIGN KEY (buyer_id, order_year)
+        REFERENCES buyer_year_quota_ledger(buyer_id, annual_year)
+);
+
+CREATE INDEX IF NOT EXISTS idx_cross_year_orders_buyer_year
+    ON cross_year_orders(buyer_id, order_year);
+CREATE INDEX IF NOT EXISTS idx_cross_year_orders_clearance
+    ON cross_year_orders(clearance_status, clearance_year);
+
+CREATE TABLE IF NOT EXISTS quota_clearance_events (
+    event_id TEXT PRIMARY KEY,
+    order_id TEXT NOT NULL UNIQUE,
+    buyer_id TEXT NOT NULL,
+    clearance_at TEXT NOT NULL,
+    clearance_year INTEGER NOT NULL,
+    declaration_no TEXT NOT NULL DEFAULT '',
+    port_code TEXT NOT NULL DEFAULT '',
+    is_cross_year INTEGER NOT NULL DEFAULT 0,
+    ruling_json TEXT NOT NULL,
+    receipt_json TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS quota_refund_records (
+    refund_id TEXT PRIMARY KEY,
+    idempotency_key TEXT NOT NULL UNIQUE,
+    order_id TEXT NOT NULL,
+    buyer_id TEXT NOT NULL,
+    attribution_year INTEGER NOT NULL,
+    refund_amount_cny TEXT NOT NULL,
+    refund_amount_cents INTEGER NOT NULL,
+    reason_code TEXT NOT NULL,
+    reason_detail TEXT NOT NULL DEFAULT '',
+    refunded_at TEXT NOT NULL,
+    post_close_adjustment INTEGER NOT NULL DEFAULT 0,
+    receipt_json TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_quota_refunds_order
+    ON quota_refund_records(order_id);
+CREATE INDEX IF NOT EXISTS idx_quota_refunds_buyer_year
+    ON quota_refund_records(buyer_id, attribution_year);
+
+CREATE TABLE IF NOT EXISTS quota_year_close_receipts (
+    receipt_no TEXT PRIMARY KEY,
+    buyer_id TEXT NOT NULL,
+    annual_year INTEGER NOT NULL,
+    receipt_json TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    UNIQUE (buyer_id, annual_year)
+);
+
+CREATE TABLE IF NOT EXISTS cross_year_attribution_rulings (
+    ruling_id TEXT PRIMARY KEY,
+    policy_id TEXT NOT NULL,
+    buyer_id TEXT NOT NULL DEFAULT '',
+    order_id TEXT NOT NULL DEFAULT '',
+    order_placed_at TEXT,
+    clearance_at TEXT,
+    refunded_at TEXT,
+    order_year INTEGER,
+    clearance_year INTEGER,
+    refund_event_year INTEGER,
+    debit_attribution_year INTEGER NOT NULL,
+    refund_attribution_year INTEGER NOT NULL,
+    is_cross_year_clearance INTEGER NOT NULL DEFAULT 0,
+    is_cross_year_refund INTEGER NOT NULL DEFAULT 0,
+    ruling_json TEXT NOT NULL,
+    basis_json TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_attribution_rulings_order
+    ON cross_year_attribution_rulings(order_id);
+
+-- Atomic idempotency claims for M8 order / clearance / refund / year-close retries.
+-- The UNIQUE key is the first write in each state-changing transaction, so a
+-- concurrent retry loses the claim, rolls back its own mutations and replays the
+-- persisted receipt instead of double-debiting / double-refunding.
+CREATE TABLE IF NOT EXISTS quota_idempotency_claims (
+    idempotency_key TEXT PRIMARY KEY,
+    scope TEXT NOT NULL,
+    buyer_id TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL
+);
 """
 
 

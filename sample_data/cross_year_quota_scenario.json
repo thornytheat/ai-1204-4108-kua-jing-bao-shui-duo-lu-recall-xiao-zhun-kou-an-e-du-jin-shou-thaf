@@ -1,0 +1,135 @@
+{
+  "scenario": "cross_year_clearance_and_refund_receipt",
+  "description": "年底合单下单、元旦清关、跨年退单返额与退额重试幂等的完整时间线；系统裁定采用下单年锁定＋关账后调整口径。",
+  "buyer_id": "BUYER-CY-DEMO-01",
+  "target_port": "NGB_BEILUN",
+  "statutory_limits": {
+    "single_order_limit_cny": "5000.00",
+    "annual_limit_cny": "26000.00",
+    "timezone": "Asia/Shanghai (UTC+8)"
+  },
+  "attribution_policy": "ORDER_YEAR_LOCK_WITH_POST_CLOSE_ADJUSTMENT",
+  "timeline": [
+    {
+      "step": "place_year_end_basket_a",
+      "action": "submit_merged_order",
+      "order_no": "MO-2026-1230-A",
+      "idempotency_key": "CY-ORD-A-20261230",
+      "order_placed_at": "2026-12-30T10:00:00+08:00",
+      "tariff_revision_hash": "revhash-crossyear-demo-2026",
+      "sort_by": "sku_id",
+      "items": [
+        {"sku_id": "SKU-CY-A1", "hs_code": "33049900", "declared_price_cny": "2000.00", "shipping_cny": "0.00", "quantity": 1},
+        {"sku_id": "SKU-CY-A2", "hs_code": "33049900", "declared_price_cny": "1500.00", "shipping_cny": "0.00", "quantity": 1},
+        {"sku_id": "SKU-CY-A3", "hs_code": "33049910", "declared_price_cny": "1300.00", "shipping_cny": "0.00", "quantity": 1, "vat_rate": "0.13", "consumption_tax_rate": "0.15"}
+      ],
+      "expected_basket_value_cny": "4800.00",
+      "expected_attribution_year": 2026
+    },
+    {
+      "step": "place_new_year_eve_exact_limit_basket_b",
+      "action": "submit_merged_order",
+      "order_no": "MO-2026-1231-B",
+      "idempotency_key": "CY-ORD-B-20261231-EVE",
+      "order_placed_at": "2026-12-31T23:30:00+08:00",
+      "tariff_revision_hash": "revhash-crossyear-demo-2026",
+      "sort_by": "sku_id",
+      "items": [
+        {"sku_id": "SKU-CY-B1", "hs_code": "33049900", "declared_price_cny": "1800.00", "shipping_cny": "0.00", "quantity": 1},
+        {"sku_id": "SKU-CY-B2", "hs_code": "33049900", "declared_price_cny": "1700.00", "shipping_cny": "0.00", "quantity": 1},
+        {"sku_id": "SKU-CY-B3", "hs_code": "33049900", "declared_price_cny": "1500.00", "shipping_cny": "0.00", "quantity": 1}
+      ],
+      "expected_basket_value_cny": "5000.00",
+      "expected_single_limit_boundary": "exactly_equal_is_allowed",
+      "expected_attribution_year": 2026
+    },
+    {
+      "step": "clear_on_new_year_day_order_b",
+      "action": "record_clearance",
+      "order_id": "CY-ORD-B-20261231-EVE",
+      "clearance_at": "2027-01-01T00:20:00+08:00",
+      "declaration_no": "DEC-CY-20270101-0001",
+      "port_code": "NGB_BEILUN",
+      "expected_clearance_year": 2027,
+      "expected_cross_year": true,
+      "expected_quota_stays_year": 2026
+    },
+    {
+      "step": "cross_year_full_refund_order_a",
+      "action": "refund_quota",
+      "order_id": "CY-ORD-A-20261230",
+      "idempotency_key": "CY-RFD-A-FULL-20270105",
+      "refund_amount_cny": "4800.00",
+      "reason_code": "CROSS_YEAR_BUYER_CANCEL",
+      "reason_detail": "2026-12-30 下单的合单，2027-01-05 买家取消并退单，额度原路返还 2026 年账本",
+      "refunded_at": "2027-01-05T14:00:00+08:00",
+      "expected_attribution_year": 2026
+    },
+    {
+      "step": "retry_same_refund_is_idempotent",
+      "action": "refund_quota",
+      "order_id": "CY-ORD-A-20261230",
+      "idempotency_key": "CY-RFD-A-FULL-20270105",
+      "refund_amount_cny": "4800.00",
+      "reason_code": "CROSS_YEAR_BUYER_CANCEL",
+      "refunded_at": "2027-01-05T14:05:00+08:00",
+      "expected_idempotent_replay": true
+    },
+    {
+      "step": "place_2027_independent_order_c",
+      "action": "submit_merged_order",
+      "order_no": "MO-2027-0106-C",
+      "idempotency_key": "CY-ORD-C-20270106",
+      "order_placed_at": "2027-01-06T09:00:00+08:00",
+      "tariff_revision_hash": "revhash-crossyear-demo-2027",
+      "items": [
+        {"sku_id": "SKU-CY-C1", "hs_code": "33049900", "declared_price_cny": "800.00", "shipping_cny": "0.00", "quantity": 1}
+      ],
+      "expected_basket_value_cny": "800.00",
+      "expected_attribution_year": 2027
+    },
+    {
+      "step": "close_year_2026",
+      "action": "close_year",
+      "annual_year": 2026,
+      "closed_at": "2027-01-10T00:00:00+08:00",
+      "expected_closed_used_cny": "5000.00"
+    },
+    {
+      "step": "post_close_partial_refund_order_b",
+      "action": "refund_quota",
+      "order_id": "CY-ORD-B-20261231-EVE",
+      "idempotency_key": "CY-RFD-B-PARTIAL-20270112",
+      "refund_amount_cny": "2000.00",
+      "reason_code": "POST_CLOSE_RETURN_ADJUSTMENT",
+      "reason_detail": "2026 年账期已关账后到达的退单，计入关账后调整，不修改关账基线 5000.00",
+      "refunded_at": "2027-01-12T10:30:00+08:00",
+      "expected_attribution_year": 2026,
+      "expected_post_close_adjustment_cny": "2000.00",
+      "expected_effective_used_2026_cny": "3000.00",
+      "expected_frozen_close_used_cny": "5000.00"
+    },
+    {
+      "step": "new_debit_to_closed_year_is_rejected",
+      "action": "submit_merged_order",
+      "idempotency_key": "CY-ORD-D-CLOSED-YEAR-REJECT",
+      "order_placed_at": "2026-12-20T12:00:00+08:00",
+      "items": [
+        {"sku_id": "SKU-CY-D1", "hs_code": "33049900", "declared_price_cny": "100.00", "shipping_cny": "0.00", "quantity": 1}
+      ],
+      "expected_error": "YearQuotaLedgerClosedError"
+    }
+  ],
+  "concurrency_probe": {
+    "buyer_id": "BUYER-CY-CONC-01",
+    "annual_limit_cny": "1000.00",
+    "order_amount_cny": "100.00",
+    "order_count": 20,
+    "expected_successful_debits": 10,
+    "expected_rejected_debits": 10,
+    "expected_final_used_cny": "1000.00",
+    "same_refund_retry_threads": 12,
+    "same_refund_amount_cny": "100.00",
+    "expected_refund_effect_cny": "100.00"
+  }
+}

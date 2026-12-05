@@ -43,6 +43,7 @@ class PortQuotaEnforcerService:
         self._annual_limit = quantize_cny(annual_limit_cny)
         self._bonded_discount = bonded_discount_rate
         self._annual_year = annual_year
+        self._cross_year_service: Any | None = None
 
     @classmethod
     def from_config(cls, store: CustomsStore, config: dict[str, Any]) -> PortQuotaEnforcerService:
@@ -237,3 +238,76 @@ class PortQuotaEnforcerService:
             allocations=allocations,
             created_at=now,
         )
+
+    # --------------------------------------------------------------- M8 facade
+    # Cross-year attribution / merged-order / clearance / refund capabilities are
+    # implemented by the independent ``cross_year_quota`` M8 package over the same
+    # SQLite WAL store.  These delegates keep the original M3 service as a single
+    # quota entry point for callers and tests.
+
+    @property
+    def cross_year(self) -> Any:
+        """Lazily create the M8 CrossYearQuotaService sharing this store and limits."""
+        if self._cross_year_service is None:
+            from crossborder_duty_recall.cross_year_quota import CrossYearQuotaService
+
+            self._cross_year_service = CrossYearQuotaService(
+                store=self._store,
+                single_order_limit_cny=self._single_order_limit,
+                annual_limit_cny=self._annual_limit,
+                bonded_discount_rate=self._bonded_discount,
+            )
+        return self._cross_year_service
+
+    def adjudicate_cross_year_attribution(self, *args: Any, **kwargs: Any) -> Any:
+        """Delegate to the M8 deterministic cross-year attribution ruling."""
+        from crossborder_duty_recall.cross_year_quota import (
+            adjudicate_cross_year_attribution as _adjudicate,
+        )
+
+        return _adjudicate(*args, **kwargs)
+
+    def submit_merged_order(self, buyer_id: str, items: Sequence[DutyLineItem], idempotency_key: str, **kwargs: Any) -> Any:
+        """Submit a multi-item merged order through the year-partitioned M8 ledger."""
+        return self.cross_year.submit_merged_order(buyer_id, items, idempotency_key, **kwargs)
+
+    #: Readable alias for the merged-order quota consumption entry.
+    consume_merged_order = submit_merged_order
+
+    def record_cross_year_clearance(self, order_id: str, **kwargs: Any) -> Any:
+        """Register a clearance event (possibly crossing a natural-year boundary)."""
+        return self.cross_year.record_clearance(order_id, **kwargs)
+
+    #: Short alias matching the M8 service method name.
+    record_clearance = record_cross_year_clearance
+
+    def refund_quota(
+        self,
+        buyer_id: str,
+        order_id: str,
+        idempotency_key: str,
+        refund_amount_cny: Decimal | str | None = None,
+        **kwargs: Any,
+    ) -> Any:
+        """Return quota to the original order year; retry-safe via idempotency key."""
+        return self.cross_year.refund_quota(
+            buyer_id,
+            order_id,
+            idempotency_key,
+            refund_amount_cny,
+            **kwargs,
+        )
+
+    def close_buyer_year(self, buyer_id: str, annual_year: int | None = None, **kwargs: Any) -> Any:
+        """Freeze one buyer's natural-year quota ledger."""
+        return self.cross_year.close_year(buyer_id, annual_year, **kwargs)
+
+    #: Alias matching the M8 service method name.
+    close_year = close_buyer_year
+
+    def get_year_quota_snapshot(self, buyer_id: str, annual_year: int | None = None) -> Any:
+        """Fetch the independent quota snapshot for one natural year."""
+        return self.cross_year.get_year_snapshot(buyer_id, annual_year)
+
+    #: Alias matching the M8 service method name.
+    get_year_snapshot = get_year_quota_snapshot

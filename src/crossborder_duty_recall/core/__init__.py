@@ -1,4 +1,4 @@
-"""Core SQLite WAL persistence, atomic manifest export, and domain exceptions."""
+"""Core SQLite WAL storage, atomic manifest export, and domain exceptions."""
 
 from crossborder_duty_recall.core.customs_store import (
     ClearanceCacheStaleError,
@@ -7,8 +7,11 @@ from crossborder_duty_recall.core.customs_store import (
     CustomsQuotaExceededError,
     CustomsStore,
     InvalidPortConfigError,
+    MergedOrderLimitExceededError,
     OodCommodityRejectedError,
+    QuotaRefundError,
     TariffWindowOverlapError,
+    YearQuotaLedgerClosedError,
     canonical_sha256,
     load_port_config,
     write_atomic_json,
@@ -21,8 +24,11 @@ __all__ = [
     "CustomsQuotaExceededError",
     "CustomsStore",
     "InvalidPortConfigError",
+    "MergedOrderLimitExceededError",
     "OodCommodityRejectedError",
+    "QuotaRefundError",
     "TariffWindowOverlapError",
+    "YearQuotaLedgerClosedError",
     "canonical_sha256",
     "load_port_config",
     "write_atomic_json",

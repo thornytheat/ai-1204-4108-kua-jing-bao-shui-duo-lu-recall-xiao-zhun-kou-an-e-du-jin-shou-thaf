@@ -12,6 +12,7 @@ from typing import Any
 from crossborder_duty_recall.api import BorderRecallEngine
 from crossborder_duty_recall.border_decision_log import DecisionAuditQuery
 from crossborder_duty_recall.core import TariffWindowOverlapError
+from crossborder_duty_recall.cross_year_quota.scenario import run_cross_year_quota_scenario
 from crossborder_duty_recall.port_quota_enforcer import DutyLineItem
 
 
@@ -150,6 +151,12 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("demo", help="Run normal bonded recall, tariff update, and quota allocation demo")
     sub.add_parser("degraded", help="Run degraded and adversarial customs edge-case verification")
 
+    cy = sub.add_parser(
+        "crossyear",
+        help="Run cross-year attribution ruling, merged-order 5000 gate, clearance, idempotent refund and concurrency probe",
+    )
+    cy.add_argument("--file", default=None, help="Optional cross-year scenario JSON (defaults to sample data)")
+
     pub = sub.add_parser("publish-tariff", help="Publish a tariff/contraband revision JSON file")
     pub.add_argument("--file", required=True, help="Path to tariff revision JSON payload")
 
@@ -163,6 +170,15 @@ def build_parser() -> argparse.ArgumentParser:
     dec = sub.add_parser("decisions", help="Query persisted recall decision audit logs")
     dec.add_argument("--buyer-id", default=None, help="Filter by buyer_id")
     dec.add_argument("--limit", type=int, default=20, help="Maximum records to return")
+
+    qo = sub.add_parser("quota-order", help="Submit a multi-item merged order with cross-year quota receipt")
+    qo.add_argument("--file", required=True, help="Path to merged-order JSON payload")
+
+    qr = sub.add_parser("quota-refund", help="Refund quota for an order with idempotent retry receipt")
+    qr.add_argument("--file", required=True, help="Path to refund JSON payload")
+
+    qc = sub.add_parser("quota-clearance", help="Register a customs clearance event for a cross-year order")
+    qc.add_argument("--file", required=True, help="Path to clearance JSON payload")
 
     return parser
 
@@ -179,6 +195,14 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "degraded":
         output = run_degraded_scenario(db_path=args.db)
+        print(json.dumps(output, ensure_ascii=False, indent=2))
+        return 0
+
+    if args.command == "crossyear":
+        output = run_cross_year_quota_scenario(
+            db_path=args.db,
+            scenario_path=args.file,
+        )
         print(json.dumps(output, ensure_ascii=False, indent=2))
         return 0
 
@@ -199,6 +223,52 @@ def main(argv: list[str] | None = None) -> int:
             else:
                 snap = engine.quota_enforcer.get_or_init_buyer_quota(args.buyer_id)
             output = {"quota_snapshot": snap.to_dict()}
+        elif args.command in ("quota-order", "quota-refund", "quota-clearance"):
+            payload = _load_json(Path(args.file))
+            if args.command == "quota-order":
+                items = [
+                    DutyLineItem(
+                        sku_id=str(it["sku_id"]),
+                        hs_code=str(it.get("hs_code", "33049900")),
+                        declared_price_cny=Decimal(str(it["declared_price_cny"])),
+                        shipping_cny=Decimal(str(it.get("shipping_cny", "0.00"))),
+                        quantity=int(it.get("quantity", 1)),
+                        vat_rate=Decimal(str(it.get("vat_rate", "0.13"))),
+                        consumption_tax_rate=Decimal(str(it.get("consumption_tax_rate", "0.00"))),
+                    )
+                    for it in payload.get("items", [])
+                ]
+                receipt = engine.cross_year_quota.submit_merged_order(
+                    buyer_id=str(payload["buyer_id"]),
+                    items=items,
+                    idempotency_key=str(payload["idempotency_key"]),
+                    order_placed_at=payload.get("order_placed_at"),
+                    tariff_revision_hash=str(payload.get("tariff_revision_hash", "")),
+                    order_no=payload.get("order_no"),
+                    sort_by=str(payload.get("sort_by", "sku_id")),
+                    policy_id=payload.get("policy_id"),
+                )
+                output = {"quota_receipt": receipt.to_dict()}
+            elif args.command == "quota-refund":
+                amount = payload.get("refund_amount_cny")
+                receipt = engine.cross_year_quota.refund_quota(
+                    buyer_id=str(payload["buyer_id"]),
+                    order_id=str(payload["order_id"]),
+                    idempotency_key=str(payload["idempotency_key"]),
+                    refund_amount_cny=Decimal(str(amount)) if amount is not None else None,
+                    reason_code=str(payload.get("reason_code", "QUOTA_REFUND")),
+                    reason_detail=str(payload.get("reason_detail", "")),
+                    refunded_at=payload.get("refunded_at"),
+                )
+                output = {"refund_receipt": receipt.to_dict()}
+            else:
+                event = engine.cross_year_quota.record_clearance(
+                    order_id=str(payload["order_id"]),
+                    clearance_at=payload.get("clearance_at"),
+                    declaration_no=str(payload.get("declaration_no", "")),
+                    port_code=str(payload.get("port_code", "")),
+                )
+                output = {"clearance_receipt": event.to_dict()}
         elif args.command == "decisions":
             rows = engine.decision_log.query_decisions(
                 DecisionAuditQuery(buyer_id=args.buyer_id, limit=args.limit)

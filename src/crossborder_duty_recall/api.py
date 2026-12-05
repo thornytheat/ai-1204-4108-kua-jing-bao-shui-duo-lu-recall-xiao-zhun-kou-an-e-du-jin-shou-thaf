@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import sqlite3
 from decimal import Decimal, InvalidOperation
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -24,6 +25,7 @@ from crossborder_duty_recall.core import (
     CustomsStore,
     load_port_config,
 )
+from crossborder_duty_recall.cross_year_quota import CrossYearQuotaService
 from crossborder_duty_recall.customs_clearance_check import (
     ClearanceCandidateInput,
     CustomsClearanceCheckService,
@@ -47,6 +49,24 @@ from crossborder_duty_recall.tariff_contraband_gate import (
 
 def _default_sample_dir() -> Path:
     return Path(__file__).resolve().parents[2] / "sample_data"
+
+
+def _parse_duty_items(raw_items: list[dict[str, Any]]) -> list[DutyLineItem]:
+    """Parse API JSON line items into exact Decimal DutyLineItem instances."""
+    items: list[DutyLineItem] = []
+    for raw_item in raw_items:
+        items.append(
+            DutyLineItem(
+                sku_id=str(raw_item["sku_id"]),
+                hs_code=str(raw_item.get("hs_code", "33049900")),
+                declared_price_cny=Decimal(str(raw_item["declared_price_cny"])),
+                shipping_cny=Decimal(str(raw_item.get("shipping_cny", "0.00"))),
+                quantity=int(raw_item.get("quantity", 1)),
+                vat_rate=Decimal(str(raw_item.get("vat_rate", "0.13"))),
+                consumption_tax_rate=Decimal(str(raw_item.get("consumption_tax_rate", "0.00"))),
+            )
+        )
+    return items
 
 
 class BorderRecallEngine:
@@ -73,6 +93,22 @@ class BorderRecallEngine:
         )
         self.merger = DutyAdjustedMergerService.from_config(self.quota_enforcer, self.config)
         self.decision_log = BorderDecisionLogService(self.store, manifest_dir=manifest_dir)
+
+        statutory = self.config.get("statutory_limits", {})
+        quota_receipt_dir = (
+            Path(manifest_dir) / "quota_receipts" if manifest_dir is not None else None
+        )
+        self.cross_year_quota = CrossYearQuotaService(
+            store=self.store,
+            single_order_limit_cny=Decimal(
+                str(statutory.get("single_order_limit_cny", "5000.00"))
+            ),
+            annual_limit_cny=Decimal(
+                str(statutory.get("annual_buyer_limit_cny", "26000.00"))
+            ),
+            bonded_discount_rate=Decimal(str(statutory.get("bonded_tax_discount_rate", "0.70"))),
+            receipt_dir=quota_receipt_dir,
+        )
 
         if bootstrap_default_tariff and self.tariff_gate.get_active_revision() is None:
             default_rules = _default_sample_dir() / "customs_tariff_rules.json"
@@ -180,6 +216,13 @@ ROUTE_CATALOG: tuple[dict[str, str], ...] = (
     {"method": "POST", "path": "/api/recall", "summary": "Run multi-channel calibrated recall with clearance and duty rerank"},
     {"method": "POST", "path": "/api/tariff/publish", "summary": "Publish versioned tariff/embargo revision and invalidate stale cache"},
     {"method": "POST", "path": "/api/quota/check", "summary": "Check buyer annual/single-order customs quota and allocate basket duty"},
+    {"method": "POST", "path": "/api/quota/attribution", "summary": "Adjudicate cross-year attribution caliber and return the ruling with basis"},
+    {"method": "POST", "path": "/api/quota/merged-order", "summary": "Submit a multi-item merged order: 5000 CNY gate, year ledger debit and quota receipt"},
+    {"method": "POST", "path": "/api/quota/clearance", "summary": "Register cross-year customs clearance event without moving quota attribution"},
+    {"method": "POST", "path": "/api/quota/refund", "summary": "Return quota to the original order year; idempotent refund retry receipt"},
+    {"method": "POST", "path": "/api/quota/year-close", "summary": "Freeze a natural-year quota ledger; later refunds become post-close adjustments"},
+    {"method": "GET", "path": "/api/quota/year", "summary": "Query one buyer's independent natural-year quota snapshot and orders"},
+    {"method": "GET", "path": "/api/quota/refunds", "summary": "Query persisted idempotent quota refund receipts"},
     {"method": "GET", "path": "/api/decisions", "summary": "Query persisted recall decision audit logs and chain verification"},
 )
 
@@ -236,18 +279,8 @@ def process_api_call(
                 )
             snapshot = engine.quota_enforcer.get_or_init_buyer_quota(buyer_id)
             evaluations: list[dict[str, Any]] = []
-            items: list[DutyLineItem] = []
-            for raw_item in payload.get("items", ()):
-                item = DutyLineItem(
-                    sku_id=str(raw_item["sku_id"]),
-                    hs_code=str(raw_item.get("hs_code", "33049900")),
-                    declared_price_cny=Decimal(str(raw_item["declared_price_cny"])),
-                    shipping_cny=Decimal(str(raw_item.get("shipping_cny", "0.00"))),
-                    quantity=int(raw_item.get("quantity", 1)),
-                    vat_rate=Decimal(str(raw_item.get("vat_rate", "0.13"))),
-                    consumption_tax_rate=Decimal(str(raw_item.get("consumption_tax_rate", "0.00"))),
-                )
-                items.append(item)
+            items: list[DutyLineItem] = _parse_duty_items(payload.get("items", ()))
+            for item in items:
                 evaluations.append(engine.quota_enforcer.evaluate_item_quota(buyer_id, item).to_dict())
 
             allocations: list[dict[str, Any]] = []
@@ -262,6 +295,110 @@ def process_api_call(
                 "quota_snapshot": snapshot.to_dict(),
                 "item_evaluations": evaluations,
                 "duty_allocations": allocations,
+            }
+
+        if verb == "POST" and path == "/api/quota/attribution":
+            ruling = engine.cross_year_quota.adjudicate_attribution(
+                order_placed_at=payload.get("order_placed_at"),
+                clearance_at=payload.get("clearance_at"),
+                refunded_at=payload.get("refunded_at"),
+                policy_id=payload.get("policy_id"),
+                buyer_id=str(payload.get("buyer_id", "")),
+            )
+            return HTTPStatus.OK, {"attribution_ruling": ruling.to_dict()}
+
+        if verb == "POST" and path == "/api/quota/merged-order":
+            buyer_id = str(payload.get("buyer_id", "")).strip()
+            idempotency_key = str(payload.get("idempotency_key", "")).strip()
+            if not buyer_id:
+                return HTTPStatus.BAD_REQUEST, {"error": "buyer_id is required"}
+            if not idempotency_key:
+                return HTTPStatus.BAD_REQUEST, {"error": "idempotency_key is required"}
+            items = _parse_duty_items(payload.get("items", ()))
+            receipt = engine.cross_year_quota.submit_merged_order(
+                buyer_id=buyer_id,
+                items=items,
+                idempotency_key=idempotency_key,
+                order_placed_at=payload.get("order_placed_at"),
+                tariff_revision_hash=str(payload.get("tariff_revision_hash", "")),
+                order_no=payload.get("order_no"),
+                sort_by=str(payload.get("sort_by", "sku_id")),
+                policy_id=payload.get("policy_id"),
+            )
+            return HTTPStatus.OK, {
+                "quota_receipt": receipt.to_dict(),
+                "attribution_ruling": receipt.ruling.to_dict(),
+            }
+
+        if verb == "POST" and path == "/api/quota/clearance":
+            order_ref = str(payload.get("order_id", "")).strip()
+            if not order_ref:
+                return HTTPStatus.BAD_REQUEST, {"error": "order_id is required"}
+            event = engine.cross_year_quota.record_clearance(
+                order_id=order_ref,
+                clearance_at=payload.get("clearance_at"),
+                declaration_no=str(payload.get("declaration_no", "")),
+                port_code=str(payload.get("port_code", "")),
+            )
+            return HTTPStatus.OK, {"clearance_receipt": event.to_dict()}
+
+        if verb == "POST" and path == "/api/quota/refund":
+            buyer_id = str(payload.get("buyer_id", "")).strip()
+            order_ref = str(payload.get("order_id", "")).strip()
+            idempotency_key = str(payload.get("idempotency_key", "")).strip()
+            if not buyer_id:
+                return HTTPStatus.BAD_REQUEST, {"error": "buyer_id is required"}
+            if not order_ref:
+                return HTTPStatus.BAD_REQUEST, {"error": "order_id is required"}
+            if not idempotency_key:
+                return HTTPStatus.BAD_REQUEST, {"error": "idempotency_key is required"}
+            amount_raw = payload.get("refund_amount_cny")
+            receipt = engine.cross_year_quota.refund_quota(
+                buyer_id=buyer_id,
+                order_id=order_ref,
+                idempotency_key=idempotency_key,
+                refund_amount_cny=Decimal(str(amount_raw)) if amount_raw is not None else None,
+                reason_code=str(payload.get("reason_code", "QUOTA_REFUND")),
+                reason_detail=str(payload.get("reason_detail", "")),
+                refunded_at=payload.get("refunded_at"),
+            )
+            return HTTPStatus.OK, {"refund_receipt": receipt.to_dict()}
+
+        if verb == "POST" and path == "/api/quota/year-close":
+            buyer_id = str(payload.get("buyer_id", "")).strip()
+            if not buyer_id:
+                return HTTPStatus.BAD_REQUEST, {"error": "buyer_id is required"}
+            year_raw = payload.get("annual_year")
+            close_receipt = engine.cross_year_quota.close_year(
+                buyer_id=buyer_id,
+                annual_year=int(year_raw) if year_raw is not None else None,
+                closed_at=payload.get("closed_at"),
+            )
+            return HTTPStatus.OK, {"year_close_receipt": close_receipt.to_dict()}
+
+        if verb == "GET" and path == "/api/quota/year":
+            buyer_filter = query.get("buyer_id", [None])[0]
+            if not buyer_filter:
+                return HTTPStatus.BAD_REQUEST, {"error": "buyer_id query parameter is required"}
+            year_raw = query.get("year", [None])[0]
+            year = int(year_raw) if year_raw else None
+            snapshot = engine.cross_year_quota.get_year_snapshot(buyer_filter, year)
+            orders = engine.cross_year_quota.list_orders(buyer_id=buyer_filter, annual_year=year)
+            return HTTPStatus.OK, {
+                "year_snapshot": snapshot.to_dict(),
+                "orders": orders,
+            }
+
+        if verb == "GET" and path == "/api/quota/refunds":
+            buyer_filter = query.get("buyer_id", [None])[0]
+            order_filter = query.get("order_id", [None])[0]
+            refunds = engine.cross_year_quota.list_refunds(
+                buyer_id=buyer_filter,
+                order_id=order_filter,
+            )
+            return HTTPStatus.OK, {
+                "count": len(refunds),
+                "refunds": [r.to_dict() for r in refunds],
             }
 
         if verb == "GET" and path == "/api/decisions":
@@ -286,6 +423,13 @@ def process_api_call(
 
         return HTTPStatus.NOT_FOUND, {"error": f"Route not found: {verb} {path}"}
 
+    except sqlite3.Error as exc:
+        # Defensive: idempotency claims normally replay racing retries; any
+        # residual SQLite contention/constraint failure is a conflict, not a 500.
+        return HTTPStatus.CONFLICT, {
+            "error": type(exc).__name__,
+            "message": str(exc),
+        }
     except (CrossborderDutyError, ValueError, KeyError, InvalidOperation) as exc:
         return HTTPStatus.UNPROCESSABLE_ENTITY, {
             "error": type(exc).__name__,
